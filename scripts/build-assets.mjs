@@ -9,10 +9,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const out = (name, svg) => { fs.mkdirSync(path.join(root, 'assets'), { recursive: true }); fs.writeFileSync(path.join(root, 'assets', name), svg); console.log('wrote', name, (svg.length / 1024).toFixed(1) + 'KB'); };
 const EO = 'cubic-bezier(0.23,1,0.32,1)';
+import { face, loadFace, FACE_FONT } from './face.mjs';
+// STATIC=1 node scripts/build-assets.mjs  draws every image at its final frame (for screenshots before pushing)
+const STATIC = !!process.env.STATIC;
+const REDUCED = `*{animation:none!important;opacity:1!important}.cu,.shine{display:none!important}`;
 const BASE = `.up{opacity:0;animation:up .9s ${EO} forwards}@keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
  .fade{opacity:0;animation:fade 1.2s ease-out forwards}@keyframes fade{to{opacity:1}}
- @media (prefers-reduced-motion:reduce){*{animation:none!important;opacity:1!important}}`;
-const d = s => `style="animation-delay:${s.toFixed(2)}s"`;
+ ${STATIC ? REDUCED : `@media (prefers-reduced-motion:reduce){${REDUCED}}`}`;
+// each image starts a little after the one above it, so the page plays top to bottom
+let OFF = 0;
+const d = s => `style="animation-delay:${(s + OFF).toFixed(2)}s"`;
 // fit a line of text into a max width by shrinking the size
 const fit = (s, f, size, max, ls = 0) => { while (width(s, f, size, ls) > max && size > 10) size -= .5; return size; };
 
@@ -32,21 +38,59 @@ function sphere(cx, cy, R, { lat = 7, mer = 6, dur = 36, op = 1 } = {}) {
   return s + `<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="${A.ink}" stroke-opacity="${(.12 * op).toFixed(2)}"/>`;
 }
 
+/* ------------------------------------------------------------ numbers that count up from zero */
+// CSS can't change text, so each in-between value is its own small drawing, shown for a moment with SMIL <set>.
+// Digits are drawn once in <defs> and reused, which keeps the files small.
+let GLYPHS = new Map();
+const glyphDefs = () => { const s = [...GLYPHS.values()].join(''); GLYPHS = new Map(); return s ? `<defs>${s}</defs>` : ''; };
+function glyphRun(str, x, y, size, f, ls, fill) {
+  let out = '', cx = x;
+  for (const ch of str) {
+    const key = `g-${f}-${size}-${fill}-${ch.codePointAt(0)}`.replace(/[^\w-]/g, '');
+    if (!GLYPHS.has(key)) GLYPHS.set(key, text(ch, 0, 0, size, f, { fill }).replace('<path ', `<path id="${key}" `));
+    out += `<use href="#${key}" x="${cx.toFixed(1)}" y="${y}"/>`;
+    cx += width(ch, f, size, ls);
+  }
+  return out;
+}
+function countUp(v, x, y, size, f, { ls = 0, fill, begin }) {
+  const finalText = text(v, x, y, size, f, { ls, fill });
+  const m = v.match(/^([^\d]*)([\d,]*\.?\d+)(.*)$/);
+  const target = m ? parseFloat(m[2].replace(/,/g, '')) : 0;
+  if (!m || !target) return finalText;
+  const [, pre, num, post] = m;
+  const dec = (num.split('.')[1] || '').length, comma = num.includes(',');
+  const fmt = n => { let t = n.toFixed(dec); if (comma) t = Number(t).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }); return pre + t + post; };
+  const N = 14, dt = 0.055, t0 = begin + OFF;
+  let s = '';
+  for (let k = 0; k < N; k++) {
+    const e = 1 - Math.pow(1 - k / N, 3);
+    s += `<g class="cu" opacity="0">${glyphRun(fmt(target * e), x, y, size, f, ls, fill)}<set attributeName="opacity" to="1" begin="${(t0 + k * dt).toFixed(3)}s"/><set attributeName="opacity" to="0" begin="${(t0 + (k + 1) * dt).toFixed(3)}s"/></g>`;
+  }
+  return s + `<g class="cuf" opacity="0">${finalText}<set attributeName="opacity" to="1" begin="${(t0 + N * dt).toFixed(3)}s"/></g>`;
+}
+
 /* ------------------------------------------------------------ 1. hero */
 function hero() {
   const W = 1280, H = 460, x = 80;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Hemi. Hemanth Kumar Gopi. Machine learning for sport. Professional cricketer, MS Business Analytics at Suffolk University.">
+  const FC = face(loadFace(96), { x: 820, y: 26, h: 408, delay: OFF + 0.35, step: 0.016, id: 'hface' });
+  const hemi = (fill) => text('Hemi.', x - 6, 266, 138, F.sb, { ls: -.035, fill });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Hemi. Hemanth Kumar Gopi. Machine learning for sport. Professional cricketer, MS Business Analytics at Suffolk University. A portrait of Hemi drawn in characters.">
 <title>Hemi — Hemanth Kumar Gopi</title>
 <defs>
  <linearGradient id="ink" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${A.ink}"/><stop offset="1" stop-color="#A1A1A6"/></linearGradient>
- <radialGradient id="glow" cx="78%" cy="48%" r="38%"><stop offset="0" stop-color="${A.blue}" stop-opacity=".16"/><stop offset="1" stop-color="${A.blue}" stop-opacity="0"/></radialGradient>
+ <radialGradient id="glow" cx="80%" cy="50%" r="34%"><stop offset="0" stop-color="${A.blue}" stop-opacity=".14"/><stop offset="1" stop-color="${A.blue}" stop-opacity="0"/></radialGradient>
+ <linearGradient id="nshine" gradientUnits="userSpaceOnUse" x1="-260" y1="0" x2="0" y2="0">
+  <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="${A.blue}" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  <animateTransform attributeName="gradientTransform" type="translate" values="0 0;760 0;760 0" keyTimes="0;.25;1" dur="6s" begin="${(OFF + 1.4).toFixed(2)}s" repeatCount="indefinite"/>
+ </linearGradient>
 </defs>
-<style>${BASE}</style>
+<style>${FACE_FONT}${BASE}${FC.css}</style>
 <rect width="${W}" height="${H}" rx="24" fill="${A.bg}"/>
 <rect width="${W}" height="${H}" rx="24" fill="url(#glow)"/>
-<g class="fade" ${d(.6)}>${sphere(1000, 230, 150)}</g>
+${FC.svg}
 <g class="up" ${d(.1)}>${text('HEMANTH KUMAR GOPI', x + 4, 138, 14, F.mono, { ls: .24, fill: A.sub })}</g>
-<g class="up" ${d(.22)}>${text('Hemi.', x - 6, 266, 138, F.sb, { ls: -.035, fill: 'url(#ink)' })}</g>
+<g class="up" ${d(.22)}>${hemi('url(#ink)')}<g class="shine">${hemi('url(#nshine)')}</g></g>
 <g class="up" ${d(.36)}>${text('Machine learning for sport.', x, 328, 32, F.sb, { ls: -.015, fill: A.ink })}</g>
 <g class="up" ${d(.48)}>${text('Professional cricketer  ·  MS Business Analytics, Suffolk University', x, 368, 19, F.m, { fill: A.sub })}</g>
 <rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="24" fill="none" stroke="${A.line}"/>
@@ -78,7 +122,7 @@ ${s}</svg>`;
 function metrics(list, x0, y, colW, vSize) {
   return list.map(([v, l1, l2], i) => {
     const x = x0 + i * colW;
-    return `<g class="up" ${d(.45 + i * .1)}>${text(v, x, y, vSize, F.sb, { ls: -.02, fill: i === 0 ? A.blue : A.ink })}${text(l1, x + 2, y + 30, 11.5, F.mono, { ls: .14, fill: A.sub })}${l2 ? text(l2, x + 2, y + 48, 11.5, F.mono, { ls: .14, fill: A.sub }) : ''}</g>`;
+    return `<g class="up" ${d(.45 + i * .1)}>${countUp(v, x, y, vSize, F.sb, { ls: -.02, fill: i === 0 ? A.blue : A.ink, begin: .55 + i * .1 })}${text(l1, x + 2, y + 30, 11.5, F.mono, { ls: .14, fill: A.sub })}${l2 ? text(l2, x + 2, y + 48, 11.5, F.mono, { ls: .14, fill: A.sub }) : ''}</g>`;
   }).join('');
 }
 function frame(W, H, label, body) {
@@ -86,7 +130,7 @@ function frame(W, H, label, body) {
 <style>${BASE}
  .pt{opacity:0;animation:fade .6s ease-out forwards}</style>
 <rect width="${W}" height="${H}" rx="24" fill="${A.card}"/><rect x=".5" y=".5" width="${W - 1}" height="${H - 1}" rx="24" fill="none" stroke="${A.line}"/>
-${body}</svg>`;
+${glyphDefs()}${body}</svg>`;
 }
 
 function soccerCard() {
@@ -153,17 +197,18 @@ ${metrics(stats, x, 286, 182, 36)}${viz}`;
   return frame(W, H, label, body);
 }
 
-out('hero.svg', hero());
+OFF = 0; out('hero.svg', hero());
+OFF = .5;
 out('profile.svg', sheet());
-out('card-soccer.svg', soccerCard());
-out('card-cv.svg', cvCard());
-out('card-football.svg', halfCard({
+OFF = 1.0; out('card-soccer.svg', soccerCard());
+OFF = .8; out('card-cv.svg', cvCard());
+OFF = 1.2; out('card-football.svg', halfCard({
   kicker: 'MACHINE LEARNING  ·  FOOTBALL', title: ['Football Player', 'Market Value Model'],
   sub: 'Prices players from performance and career data.',
   stats: [['0.612', 'R²'], ['€1.7M', 'LESS ERROR', 'PER PLAYER'], ['64', 'UNDERVALUED', 'TARGETS']],
   label: 'Football Player Market Value Model. R squared 0.612, 1.7 million euro less error per player, 64 undervalued targets.',
 }));
-out('card-portfolio.svg', halfCard({
+OFF = 1.3; out('card-portfolio.svg', halfCard({
   kicker: 'WEB  ·  INTERACTIVE', title: ['Hemi — Beyond', 'the Game'],
   sub: 'A cinematic portfolio in a single HTML file.',
   stats: [['2,600', 'PARTICLES'], ['10+', 'SCROLL SCENES'], ['0', 'FRAMEWORKS']],

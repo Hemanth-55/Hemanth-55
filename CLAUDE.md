@@ -5,6 +5,7 @@ Claude: read this file, then `notes/`, at the start of every session.
 
 ## The project
 - `node scripts/build-assets.mjs` (`npm run assets`) builds the profile images. Text is converted to vector paths so GitHub shows the exact typography (Inter, JetBrains Mono in `scripts/fonts/`).
+- `scripts/face.mjs` draws Hemi's ASCII face from `scripts/data/face-96.json` / `face-64.json` (made by `scripts/face-ascii.py` from his photo, which is not kept). `scripts/repo-headers.mjs` draws the header card for every repo into `headers/`. `STATIC=1` draws the final frame for screenshots.
 - `scripts/activity.mjs` draws the activity chart. GitHub Actions (`.github/workflows/activity.yml`) runs it daily and on pushes to `scripts/`, and commits as github-actions[bot]. So **always `git pull --rebase` before pushing.**
 - Data for the visuals: `scripts/data/soccer-test.json` (from the soccer model) and `scripts/data/cv-poses.json` (from the CV project).
 - Profile rules: speak to tech people. No "stance"/handedness lines and no sport-target lines.
